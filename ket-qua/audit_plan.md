@@ -39,4 +39,4 @@ Cách rút box: mỗi lô mở tối đa 3 box cảnh báo nặng nhất và 3 b
 
 ## 5. Thay đổi sau khóa (ghi giờ và lý do)
 
-- Chưa có thay đổi.
+- 22:15: Đã dùng đúng 40 lượt mở box theo phân bổ lo1 7, lo2 7, lo3 6, lo4 6, lo5 7, lo6 7; ghi đầy đủ trong `audit_log.csv`. Lý do: kế hoạch ban đầu đã dành 36 lượt cho vòng 2 và 4 lượt dự phòng, tổng đúng 40.
