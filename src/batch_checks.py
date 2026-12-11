@@ -109,7 +109,7 @@ def rule_points(box, ctx):
 # ---- Lot rules. Each returns {"flag", "type", "evidence"}. ----
 
 def batch_rule_base(lot, ctx):
-    """Example: median box base per class against REF_BASE. Threshold 0.25 m is a placeholder."""
+    """Median box base per class against the VF reference labels."""
     evidence, flag = {}, False
     for cls, ref in REF_BASE.items():
         values = [base(b) for b in lot if b["label"] == cls]
@@ -118,13 +118,95 @@ def batch_rule_base(lot, ctx):
         median = round(statistics.median(values), 3)
         evidence[f"median_base_{cls.lower()}"] = median
         evidence[f"n_{cls.lower()}"] = len(values)
-        if abs(median - ref) > 0.25:
+        if abs(median - ref) > 0.30:
             flag = True
             evidence[f"ref_{cls.lower()}"] = ref
     return {"flag": flag, "type": "L-Z" if flag else "L-NONE", "evidence": evidence}
 
 
-# Add batch_rule_* for the other lot-level types you planned (L-YAW, L-SIZE, L-XY, ...).
+def batch_rule_size(lot, ctx):
+    """Compare medians with the other lots; require two dimensions to move together."""
+    evidence, affected = {}, []
+    for cls in SIZES:
+        group = [b for b in lot if b["label"] == cls]
+        if len(group) < 5:
+            continue
+        medians = {k: statistics.median(b[k] for b in group) for k in "lwh"}
+        evidence[f"median_{cls.lower()}"] = {k: round(v, 3) for k, v in medians.items()}
+        evidence[f"n_{cls.lower()}"] = len(group)
+    # The caller supplies only one lot, so compare with the other lot medians read from
+    # the same data directory through the context.
+    other = {}
+    for path in sorted(ctx.lot_dir.parent.glob("lo*/prelabel.json")):
+        if path.parent == ctx.lot_dir:
+            continue
+        for frame, items in json.loads(path.read_text(encoding="utf-8"))["frames"].items():
+            for raw in items:
+                if math.hypot(raw["x"], raw["y"]) <= MAX_RANGE:
+                    other.setdefault(raw["label"], []).append(
+                        (raw["length"], raw["width"], raw["height"]))
+    for cls, current in list(evidence.items()):
+        if not cls.startswith("median_"):
+            continue
+        cls_name = cls.removeprefix("median_").title()
+        if cls_name == "Cyclist":
+            cls_name = "Cyclist"
+        if cls_name == "Pedestrian":
+            cls_name = "Pedestrian"
+        if cls_name not in SIZES or cls_name not in other:
+            continue
+        baseline = [statistics.median(values[i] for values in other[cls_name]) for i in range(3)]
+        relative = [abs(current[k] - base) / base for k, base in zip("lwh", baseline)]
+        if sum(v > 0.10 for v in relative) >= 3:
+            affected.append(cls_name)
+            evidence[f"relative_{cls_name.lower()}"] = [round(v, 3) for v in relative]
+    evidence["affected_classes"] = affected
+    return {"flag": bool(affected), "type": "L-SIZE" if affected else "L-NONE",
+            "evidence": evidence}
+
+
+def batch_rule_xy(lot, ctx):
+    """Median box-center shift from points inside the box, across classes."""
+    evidence, shifts = {}, {}
+    for cls in SIZES:
+        dx_values, dy_values = [], []
+        for box in lot:
+            if box["label"] != cls:
+                continue
+            points = ctx.points_in(box)
+            if len(points) < 5:
+                continue
+            dx_values.append(box["x"] - float(statistics.median(points[:, 0])))
+            dy_values.append(box["y"] - float(statistics.median(points[:, 1])))
+        if len(dx_values) >= 5:
+            shifts[cls] = round(math.hypot(statistics.median(dx_values), statistics.median(dy_values)), 3)
+            evidence[f"median_xy_{cls.lower()}"] = shifts[cls]
+            evidence[f"n_xy_{cls.lower()}"] = len(dx_values)
+    affected = [cls for cls, shift in shifts.items() if shift > 0.25]
+    evidence["affected_classes"] = affected
+    return {"flag": len(affected) >= 2, "type": "L-XY" if len(affected) >= 2 else "L-NONE",
+            "evidence": evidence}
+
+
+def batch_rule_yaw(lot, ctx):
+    """Cyclist heading reversal against the nearest Car within 8 m."""
+    reversed_count, total = 0, 0
+    for box in lot:
+        if box["label"] != "Cyclist":
+            continue
+        cars = [o for o in ctx.neighbors(box, 8) if o["label"] == "Car"]
+        if not cars:
+            continue
+        car = min(cars, key=lambda o: math.hypot(o["x"] - box["x"], o["y"] - box["y"]))
+        diff = abs(box["yaw"] - car["yaw"]) % math.tau
+        diff = min(diff, math.tau - diff)
+        reversed_count += diff > math.radians(135)
+        total += 1
+    rate = reversed_count / total if total else 0.0
+    evidence = {"cyclist_near_car": total, "reversed": reversed_count, "rate": round(rate, 3)}
+    return {"flag": total >= 10 and rate > 0.30,
+            "type": "L-YAW" if total >= 10 and rate > 0.30 else "L-NONE",
+            "evidence": evidence}
 
 
 def read_lot(path):

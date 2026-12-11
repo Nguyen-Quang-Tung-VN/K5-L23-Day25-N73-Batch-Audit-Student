@@ -1,0 +1,5 @@
+lot,scope,class,param,value,reason,n_boxes,before,after,rechecked
+lo1,all,all,dx;dy,-0.3;0.3,Canh chinh tam box ve diem LiDAR,220,median_xy Car/Cyclist/Ped 0.263/0.321/0.324,sau sua khong con canh bao L-XY,s01f29:p1;s01f29:p2
+lo3,only,Cyclist,dyaw,3.141592653589793,Lat nguoc huong Cyclist so voi Car gan nhat,7,reversed 7/17=0.412,reversed 0/17=0.0,s01f33:p6;s01f33:p23;s03f14:p17;s03f14:p25;s03f45:p3;s03f45:p29;s05f24:p26
+lo4,all,Car,scale-l;scale-w;scale-h,1.25;1.25;1.25,Co gian kich thuoc Car ve bang 4.3,135,l/w/h 3.540/1.486/1.274,l/w/h 4.425/1.858/1.593,s02f06:p1;s02f06:p2
+lo6,all,all,dz,-0.6,Ha ca box de day box gan mat dat tham chieu,192,base Car/Cyclist/Ped -1.230/-0.890/-0.852,base Car/Cyclist/Ped -1.830/-1.490/-1.452,s01f43:p1;s01f43:p2;s01f43:p3
